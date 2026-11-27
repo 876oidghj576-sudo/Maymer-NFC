@@ -22,10 +22,26 @@ const localKey=`maymer-nfc-seen:${roomId||''}:${deviceId||''}`;
 try{for(const id of JSON.parse(localStorage.getItem(localKey)||'[]'))seen.add(id)}catch{}
 function saveSeen(id){seen.add(id);try{localStorage.setItem(localKey,JSON.stringify([...seen].slice(-40)))}catch{}}
 function status(patch){if(!db||!statusRef)return;import(sdk+'firebase-database.js').then(m=>m.update(statusRef,patch)).catch(()=>{});}
-function enterFullscreen(){if(fullscreenRequested)return;fullscreenRequested=true;const r=document.documentElement.requestFullscreen;if(r)r.call(document.documentElement,{navigationUI:'hide'}).catch(()=>{});}
+function enterFullscreen(){
+ const element=document.documentElement;
+ if(document.fullscreenElement||fullscreenRequested)return;
+ if(typeof element.requestFullscreen!=='function')return;
+ fullscreenRequested=true;
+ try{
+  const result=element.requestFullscreen({navigationUI:'hide'});
+  if(result&&typeof result.catch==='function')
+   result.catch(()=>{fullscreenRequested=false});
+ }catch(e){fullscreenRequested=false}
+}
 async function unlockAudio(){try{const C=window.AudioContext||window.webkitAudioContext;if(!C)return;ctx??=new C();await ctx.resume();const o=ctx.createOscillator(),g=ctx.createGain();g.gain.value=0;o.connect(g);g.connect(ctx.destination);o.start();o.stop(ctx.currentTime+.01);unlocked=ctx.state==='running';status({audioReady:unlocked,lastError:unlocked?'':'audio-needs-user-gesture'});if(unlocked&&pendingCommand){const item=pendingCommand;pendingCommand=null;play(item.id,item.command)}}catch{status({audioReady:false,lastError:'audio-blocked'})}}
-function firstTouch(){enterFullscreen();unlockAudio()}
-document.addEventListener('pointerdown',firstTouch,{passive:true});document.addEventListener('keydown',unlockAudio,{passive:true});
+const startButton=document.getElementById('startReceiver');
+if(startButton){
+ startButton.addEventListener('click',()=>{
+  enterFullscreen();
+  unlockAudio();
+  startButton.remove();
+ },{once:true});
+}
 function tone(freq,start,duration,wave,volume){const o=ctx.createOscillator(),g=ctx.createGain();o.type=wave;o.frequency.value=freq;g.gain.setValueAtTime(0,ctx.currentTime+start);g.gain.linearRampToValueAtTime(Math.max(.001,volume),ctx.currentTime+start+.025);g.gain.setValueAtTime(Math.max(.001,volume),ctx.currentTime+start+duration-.04);g.gain.linearRampToValueAtTime(.001,ctx.currentTime+start+duration);o.connect(g);g.connect(ctx.destination);o.start(ctx.currentTime+start);o.stop(ctx.currentTime+start+duration)}
 function removeCurrent(id){if(!db||!roomId||!deviceId||!id)return;import(sdk+'firebase-database.js').then(m=>m.runTransaction(m.ref(db,`rooms/${roomId}/devices/${deviceId}/commands/current`),current=>current&&current.child('id').val()===id?null:undefined,{applyLocally:false})).catch(()=>{})}
 function clearCachedSound(id){const url=audioUrls.get(id);if(url)URL.revokeObjectURL(url);audioUrls.delete(id);if(activeAudio&&activeAudio.src===url){activeAudio.pause();activeAudio=null}}
